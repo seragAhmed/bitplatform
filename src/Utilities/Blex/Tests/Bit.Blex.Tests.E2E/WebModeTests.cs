@@ -102,6 +102,13 @@ public class ServerModeTests : PrerenderedWebModeTests
     private DateTime _pauseReturnedAt;
     private static int _logOffset;
 
+    private const string TrackCircuitActivity = """
+        window.__circuitActivity = { busy: false, since: performance.now() };
+        document.addEventListener('DOMContentLoaded', () => window.Blazor?.addEventListener?.('circuitactivitychanged', e => {
+            window.__circuitActivity = { busy: e.busy, since: performance.now() };
+        }));
+        """;
+
     [TestCleanup]
     public async Task DumpProbeAsync()
     {
@@ -140,6 +147,7 @@ public class ServerModeTests : PrerenderedWebModeTests
     public async Task Stores_survive_the_circuit_being_paused_and_resumed(int attempt)
     {
         _attempt = attempt;
+        await Page.AddInitScriptAsync(TrackCircuitActivity);
         await GotoAsync("/");
         await WaitForInteractiveAsync();
         var token = await Page.Locator("#token").GetAttributeAsync("data-token");
@@ -148,6 +156,7 @@ public class ServerModeTests : PrerenderedWebModeTests
         // .NET 10 persists a paused circuit's component state and restores it into the circuit that resumes it.
         // <BlexProvider> hands its stores over through that same PersistentComponentState, so the token -
         // held by a store nothing else persists - is still the one issued before the pause.
+        await Page.WaitForFunctionAsync("() => window.__circuitActivity.busy === false && performance.now() - window.__circuitActivity.since > 500", null, new() { Timeout = 30_000, PollingInterval = 100 });
         _hydratedAtPause = await Page.Locator("#status").GetAttributeAsync("data-hydrated");
         _pausedAt = DateTime.UtcNow;
         Assert.IsTrue(await Page.EvaluateAsync<bool>("() => Blazor.pauseCircuit()"), "The circuit did not pause.");
