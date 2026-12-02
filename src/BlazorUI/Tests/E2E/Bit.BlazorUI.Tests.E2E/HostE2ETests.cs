@@ -27,6 +27,15 @@ public partial class HostE2ETests : E2ETestBase
 
         Assert.IsTrue(routes.Length > 0, "The host lists no E2E page.");
 
+        // DIAG: only the PDF viewer and its neighbours, with the navigation to the page after it held back two seconds.
+        routes = routes.Where(r => r is "/e2e/params" or "/e2e/pdf-viewer" or "/e2e/persona").ToArray();
+        TestContext!.WriteLine($"[diag] routes: {string.Join(", ", routes)}");
+        await Page.RouteAsync(new System.Text.RegularExpressions.Regex(@"/e2e/persona$"), async route =>
+        {
+            await Task.Delay(2000);
+            await route.ContinueAsync();
+        });
+
         // A few pages show images from made-up hosts (images.e2e.test, other.e2e.test), which their own tests answer
         // through Page.RouteAsync. Unanswered here, each would log a failed request - or not, depending on whether the
         // request fails before the page is left - so they are answered with an image of nothing.
@@ -170,6 +179,10 @@ public partial class HostE2ETests : E2ETestBase
         async Task<(List<string> Own, string? Leaving, bool Committed)> VisitAsync(string route, string left)
         {
             var own = new List<string>();
+
+            // DIAG: the PDF viewer starts a fetch half a second into being left, while the navigation away is provisional.
+            if (left == "/e2e/pdf-viewer" && route == "/e2e/persona")
+                await Page.EvaluateAsync("() => setTimeout(() => fetch('/samples/pdf-not-a-pdf.pdf?forced').catch(() => {}), 500)");
 
             await BeginLeavingAsync();
 
