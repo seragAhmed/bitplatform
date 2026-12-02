@@ -68,20 +68,50 @@ public partial class HostE2ETests : E2ETestBase
         var onScreen = 0;
         var issuedDuring = new Dictionary<IRequest, int>();
         var cutOff = new HashSet<string>(StringComparer.Ordinal);
+        // DIAG: a timeline of what the browser reports, dumped for the PDF viewer's visit and for any page that fails.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var timeline = new List<string>();
+        var visitStart = new Dictionary<string, int>();
+        void Note(string entry)
+        {
+            lock (timeline) timeline.Add($"{clock.ElapsedMilliseconds,9} nav={Volatile.Read(ref navigations)} req={Volatile.Read(ref requested)} onScreen={Volatile.Read(ref onScreen)} t{Environment.CurrentManagedThreadId} {entry}");
+        }
+        void Dump(string page, string why)
+        {
+            lock (timeline)
+            {
+                var from = visitStart.TryGetValue(page, out var start) ? start : Math.Max(0, timeline.Count - 400);
+                var lines = timeline.Skip(from).Take(2000).ToList();
+                TestContext!.WriteLine($"[diag] {why} {page}: {lines.Count} of {timeline.Count - from} entries");
+                foreach (var line in lines) TestContext!.WriteLine($"[diag] {line}");
+            }
+        }
         Page.Request += (_, request) =>
         {
             if (request.IsNavigationRequest && request.Frame == Page.MainFrame) Volatile.Write(ref requested, Interlocked.Increment(ref navigations));
             else issuedDuring[request] = Volatile.Read(ref navigations);
+            Note($"request{(request.IsNavigationRequest ? " NAV" : "")}{(request.Frame == Page.MainFrame ? "" : " subframe")} {request.Method} {request.ResourceType} {request.Url}");
         };
         Page.RequestFailed += (_, request) =>
         {
             var now = Volatile.Read(ref navigations);
-            if (issuedDuring.Remove(request, out var issued) && (issued < now || now > Volatile.Read(ref onScreen)))
+            var known = issuedDuring.Remove(request, out var issued);
+            var taken = known && (issued < now || now > Volatile.Read(ref onScreen));
+            if (taken)
             {
                 lock (cutOff) cutOff.Add(NormalizeUrl(request.Url));
             }
+            Note($"failed known={known} issued={issued} cutOff={taken} ({request.Failure}) {request.Url}");
         };
-        Page.RequestFinished += (_, request) => issuedDuring.Remove(request);
+        Page.RequestFinished += (_, request) =>
+        {
+            var known = issuedDuring.Remove(request, out var issued);
+            Note($"finished known={known} issued={issued} {request.Url}");
+        };
+        Page.Response += (_, response) => Note($"response {response.Status} {response.Url}");
+        Page.Console += (_, message) => Note($"console.{message.Type} {message.Text.Split('\n')[0]}");
+        Page.PageError += (_, error) => Note($"pageerror {error.Split('\n')[0]}");
+        Page.FrameNavigated += (_, frame) => Note($"framenavigated{(frame.ParentFrame is null ? " MAIN" : "")} {frame.Url}");
         // How many times a page committed in the main frame, which tells a visit whose page committed before it failed from
         // one whose navigation never got that far (see the retry below).
         var commits = 0;
@@ -104,9 +134,11 @@ public partial class HostE2ETests : E2ETestBase
         // that does not answer in time is left as it is (see CatchUpWithThePageAsync), so the walk never hangs on it.
         async Task BeginLeavingAsync()
         {
+            Note("leave: catching up");
             await CatchUpWithThePageAsync();
 
             Interlocked.Increment(ref navigations);
+            Note("leave: set off");
         }
 
         // What the page just left raised from the end of its own check until the next page committed.
@@ -122,6 +154,9 @@ public partial class HostE2ETests : E2ETestBase
                                        .ToList();
             }
 
+            Note($"check-leaving {page}: console {checkedTo.Console}..{commit.Console} of {ConsoleErrors.Count}, page {checkedTo.Page}..{commit.Page} of {PageErrors.Count}, cutOff=[{string.Join(", ", cutOff)}], kept {leaving.Count}");
+            if (leaving.Count > 0 || page.Contains("pdf-viewer", StringComparison.Ordinal)) Dump(page, leaving.Count > 0 ? "FAILED leaving" : "passed leaving");
+
             checkedTo = (Math.Max(checkedTo.Console, commit.Console), Math.Max(checkedTo.Page, commit.Page));
 
             return leaving.Count > 0 ? $"{page}: raised an error while it was left ({leaving[0].Split('\n')[0]})" : null;
@@ -134,6 +169,9 @@ public partial class HostE2ETests : E2ETestBase
         async Task<(List<string> Own, string? Leaving, bool Committed)> VisitAsync(string route, string left)
         {
             var own = new List<string>();
+
+            lock (timeline) visitStart[route] = timeline.Count;
+            Note($"visit {route}");
 
             await BeginLeavingAsync();
 
@@ -161,6 +199,7 @@ public partial class HostE2ETests : E2ETestBase
             if (raised.Count > 0) own.Add($"{route}: raised an error ({raised[0].Split('\n')[0]})");
 
             checkedTo = now;
+            Note($"own check done {route}: console to {now.Console}, page to {now.Page}, raised {raised.Count}");
 
             if (await HasLostItsConnectionAsync()) own.Add($"{route}: lost its connection to the server");
 
