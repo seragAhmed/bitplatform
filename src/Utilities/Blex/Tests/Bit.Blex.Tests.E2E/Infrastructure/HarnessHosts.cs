@@ -53,7 +53,7 @@ public sealed class WebHarnessHost : IAsyncDisposable
     public static async Task<WebHarnessHost> StartAsync(string mode)
     {
         var baseUrl = $"http://127.0.0.1:{ChildProcess.FreePort()}";
-        string[] hostArguments = ["--urls", baseUrl, $"--BlexHarness:Mode={mode}"];
+        string[] hostArguments = ["--urls", baseUrl, $"--BlexHarness:Mode={mode}", "--Logging:LogLevel:Microsoft.AspNetCore.Components.Server.Circuits=Debug", "--Logging:LogLevel:Microsoft.AspNetCore.Components.Server.ComponentHub=Debug", "--Logging:Console:FormatterName=simple", "--Logging:Console:FormatterOptions:SingleLine=true", "--Logging:Console:FormatterOptions:TimestampFormat=HH:mm:ss.fff ", "--Logging:Console:FormatterOptions:UseUtcTimestamp=true"];
 
         ChildProcess process;
         if (E2EEnvironment.PublishedHost is { } published)

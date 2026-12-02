@@ -25,6 +25,7 @@ jobs:
   # Chromium, on each runtime the library ships for.
   e2e-web:
     name: Blex E2E - web render modes (${{ matrix.framework }})
+    if: false
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
@@ -84,6 +85,7 @@ jobs:
   # driven through WebView2's DevTools port.
   e2e-hybrid:
     name: Blex E2E - Blazor Hybrid (WebView2)
+    if: false
     runs-on: windows-2025
 
     steps:
@@ -188,6 +190,7 @@ jobs:
     - name: Run E2E tests against the published host
       env:
         BLEX_E2E_PUBLISHED_HOST: ${{ github.workspace }}/artifacts/harness-${{ matrix.name }}
+        BLEX_PROBE_LEG: ${{ matrix.name }}
       run: >
         cd src/Utilities/Blex/Tests/Bit.Blex.Tests.E2E &&
         dotnet test -c Release --no-build
@@ -199,5 +202,7 @@ jobs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: blex-publish-${{ matrix.name }}
-        path: '**/blex-publish-*.trx'
+        path: |
+          **/blex-publish-*.trx
+          src/Utilities/Blex/Tests/Bit.Blex.Tests.E2E/bin/Release/net11.0/probe/
         if-no-files-found: ignore

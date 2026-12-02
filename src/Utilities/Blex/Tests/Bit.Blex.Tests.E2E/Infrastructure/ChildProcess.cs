@@ -11,7 +11,7 @@ namespace Bit.Blex.Tests.E2E.Infrastructure;
 /// </summary>
 public sealed class ChildProcess : IAsyncDisposable
 {
-    private const int KeptOutputLines = 200;
+    private const int KeptOutputLines = 5000;
 
     private readonly Process _process;
     private readonly ConcurrentQueue<string> _output = new();

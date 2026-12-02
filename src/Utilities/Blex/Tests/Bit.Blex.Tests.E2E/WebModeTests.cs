@@ -15,6 +15,8 @@ public abstract class WebModeTests : InteractiveHarnessTests
 
     protected IBrowserContext Context => _session.Context;
 
+    protected WebHarnessHost BaseHost => _session.Host;
+
     protected override string BaseUrl => _session.Host.BaseUrl;
 
     protected override string Framework => E2EEnvironment.Framework;
@@ -94,9 +96,50 @@ public class ServerModeTests : PrerenderedWebModeTests
 
     protected override IReadOnlyList<string> ExpectedPlatforms => ["dotnet"];
 
-    [TestMethod]
-    public async Task Stores_survive_the_circuit_being_paused_and_resumed()
+    private int _attempt;
+    private string? _hydratedAtPause;
+    private DateTime _pausedAt;
+    private DateTime _pauseReturnedAt;
+    private static int _logOffset;
+
+    [TestCleanup]
+    public async Task DumpProbeAsync()
     {
+        if (_attempt == 0) return;
+        await Task.Delay(1000);
+        var lines = BaseHost.RecentOutput.Split(Environment.NewLine);
+        var mine = lines.Skip(Math.Min(_logOffset, lines.Length)).ToArray();
+        _logOffset = lines.Length;
+        var dir = Path.Combine(AppContext.BaseDirectory, "probe");
+        Directory.CreateDirectory(dir);
+        File.WriteAllLines(Path.Combine(dir, $"{Environment.GetEnvironmentVariable("BLEX_PROBE_LEG")}-{_attempt:00}.log"),
+            [$"pause called {_pausedAt:HH:mm:ss.fff}, returned {_pauseReturnedAt:HH:mm:ss.fff}, data-hydrated at pause: {_hydratedAtPause}", .. mine]);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    [DataRow(5)]
+    [DataRow(6)]
+    [DataRow(7)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(10)]
+    [DataRow(11)]
+    [DataRow(12)]
+    [DataRow(13)]
+    [DataRow(14)]
+    [DataRow(15)]
+    [DataRow(16)]
+    [DataRow(17)]
+    [DataRow(18)]
+    [DataRow(19)]
+    [DataRow(20)]
+    public async Task Stores_survive_the_circuit_being_paused_and_resumed(int attempt)
+    {
+        _attempt = attempt;
         await GotoAsync("/");
         await WaitForInteractiveAsync();
         var token = await Page.Locator("#token").GetAttributeAsync("data-token");
@@ -105,7 +148,10 @@ public class ServerModeTests : PrerenderedWebModeTests
         // .NET 10 persists a paused circuit's component state and restores it into the circuit that resumes it.
         // <BlexProvider> hands its stores over through that same PersistentComponentState, so the token -
         // held by a store nothing else persists - is still the one issued before the pause.
+        _hydratedAtPause = await Page.Locator("#status").GetAttributeAsync("data-hydrated");
+        _pausedAt = DateTime.UtcNow;
         Assert.IsTrue(await Page.EvaluateAsync<bool>("() => Blazor.pauseCircuit()"), "The circuit did not pause.");
+        _pauseReturnedAt = DateTime.UtcNow;
 
         // The paused circuit's last render left the page marked interactive; only the resumed circuit's first render
         // marks it again, so the wait below waits for the circuit that will handle the click, not the one that left.
