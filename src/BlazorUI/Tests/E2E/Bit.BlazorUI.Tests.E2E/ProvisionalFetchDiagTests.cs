@@ -5,6 +5,7 @@ namespace Bit.BlazorUI.Tests.E2E;
 // DIAG: what WebKit reports for a fetch the page being left starts while the navigation away is still provisional
 // (the next document's response is held back), next to the same fetch on a page that stays.
 [TestClass]
+[E2ERetry]
 public class ProvisionalFetchDiagTests : E2ETestBase
 {
     [TestMethod]
